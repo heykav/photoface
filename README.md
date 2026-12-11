@@ -1,21 +1,3 @@
-<div align="center">
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/hud/strip.svg?v=brand">
-  <source media="(prefers-color-scheme: light)" srcset=".github/hud/strip-light.svg?v=brand">
-  <img src=".github/hud/strip.svg?v=brand" width="100%" alt="photoface header, part of github.com/heykav">
-</picture>
-
-<p>
-<a href="https://github.com/heykav/photoface"><img src="https://img.shields.io/badge/built%20with-Python-B6FF2E?style=for-the-badge&labelColor=090A09&logo=python" alt="built with: Python" /></a>
-<a href="https://github.com/heykav/photoface/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-see%20LICENSE-00FF66?style=for-the-badge&labelColor=090A09" alt="license: see LICENSE" /></a>
-<a href="https://github.com/heykav"><img src="https://img.shields.io/badge/more-heykav-F4F5F2?style=for-the-badge&labelColor=090A09" alt="more: heykav" /></a>
-</p>
-
-<sub><a href="#what-this-is--is-not">What this is / is not</a> · <a href="#privacy">Privacy</a> · <a href="#screenshots">Screenshots</a> · <a href="#how-it-works">How it works</a> · <a href="#features">Features</a> · <a href="#run-from-source">Run from source</a> · <a href="#tests">Tests</a></sub>
-
-</div>
-
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/hero-dark.svg">
