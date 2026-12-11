@@ -130,6 +130,12 @@ The banner and pipeline diagram are animated SVGs (tokens regroup, arrows flow).
   a false detection) are **pinned** - reclustering never moves a pinned
   face to a different person again, and two different pinned identities are
   never merged into each other.
+- **People search**: type in the box above the People list to show only
+  people whose name contains the text (any case); selections are kept.
+- **First run**: an empty library shows a short welcome with the three steps
+  (choose a folder, Analyze, rename/export) and the privacy promise; an empty
+  *filtered* view says which it is, so "no results" is never confused with
+  "no photos".
 - People sidebar: rename, merge, or delete a person; multi-select filters
   the gallery with AND semantics (photos where all selected people appear).
 - **Tags**: right-click any photo (in the gallery) to add a tag or remove an
@@ -233,7 +239,7 @@ pip install -r requirements-dev.txt
 QT_QPA_PLATFORM=offscreen pytest
 ```
 
-192 tests, none needing the ONNX models or a display (a stub engine and
+195 tests, none needing the ONNX models or a display (a stub engine and
 synthetic embeddings stand in): clustering properties and quality on
 synthetic data (determinism, pinned faces never move, idempotence, empty and
 single-member inputs, purity/completeness), database migrations and crash

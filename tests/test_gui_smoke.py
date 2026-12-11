@@ -118,3 +118,38 @@ def test_export_refuses_destination_inside_photo_folder(window, tmp_path, monkey
                         staticmethod(lambda *a, **k: warned.append(a)))
     window._export_albums(None)
     assert warned and window._export_worker is None
+
+
+def test_people_search_hides_non_matching(window):
+    sb = window.sidebar
+    people = window.db.all_persons()
+    window.db.rename_person(people[0]["id"], "Grandma Rose")
+    sb.refresh()
+    sb.people_search.setText("rose")
+    assert sb.visible_people() == [people[0]["id"]]
+    sb.people_search.setText("ROSE")
+    assert sb.visible_people() == [people[0]["id"]]
+    sb.people_search.setText("")
+    assert len(sb.visible_people()) == 3
+
+
+def test_people_search_survives_refresh(window):
+    sb = window.sidebar
+    sb.people_search.setText("zzz-nobody")
+    sb.refresh()
+    assert sb.visible_people() == []
+
+
+def test_empty_states(window, app, tmp_path, monkeypatch):
+    from gui import main_window
+    window._geotagged_only = True       # synthetic photos carry no GPS
+    window._reload_gallery()
+    assert window.gallery._empty_label.text() == main_window.FILTERED_EMPTY_TEXT
+    window._geotagged_only = False
+    other = tmp_path / "empty.db"
+    monkeypatch.setattr(main_window, "db_path", lambda: other)
+    fresh = main_window.MainWindow()
+    try:
+        assert fresh.gallery._empty_label.text() == main_window.WELCOME_TEXT
+    finally:
+        fresh.close()

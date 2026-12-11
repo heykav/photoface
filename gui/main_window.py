@@ -39,6 +39,18 @@ def _is_inside(path: Path, folder: Path) -> bool:
         return False
 
 
+WELCOME_TEXT = (
+    "Welcome to photoface\n\n"
+    "1.  Click Browse… and choose a folder of photos.\n"
+    "2.  Press Analyze. photoface finds the faces and groups them into people.\n"
+    "3.  Rename people in the sidebar (double-click), fix mistakes with a right-click,\n"
+    "     and use Export albums… to copy each person's photos into their own folder.\n\n"
+    "Everything runs on this computer. No photo ever leaves it,\n"
+    "and your original files are never changed."
+)
+FILTERED_EMPTY_TEXT = "No photos match the current filters.\n\nClear a filter in the sidebar to see more."
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -397,6 +409,9 @@ class MainWindow(QMainWindow):
             })
         return out
 
+    def _library_is_empty(self) -> bool:
+        return self.db.conn.execute("SELECT 1 FROM photos LIMIT 1").fetchone() is None
+
     def _reload_gallery(self) -> None:
         photos = self._current_photos()
         packed = []
@@ -406,6 +421,9 @@ class MainWindow(QMainWindow):
                           for f in faces]
             tag_colors = [_tag_color(t["name"]) for t in self.db.tags_for_photo(photo["id"])]
             packed.append((photo, face_tuples, tag_colors))
+        if not photos:
+            self.gallery.set_empty_message(
+                WELCOME_TEXT if self._library_is_empty() else FILTERED_EMPTY_TEXT)
         self.gallery.set_photos(packed)
         self.status.setText(f"{len(photos)} photo(s)")
 

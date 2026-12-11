@@ -3,7 +3,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMenu,
+    QCheckBox, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
     QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -45,6 +45,11 @@ class Sidebar(QWidget):
         layout.setSpacing(4)
 
         layout.addWidget(self._header("People"))
+        self.people_search = QLineEdit()
+        self.people_search.setPlaceholderText("Search people…")
+        self.people_search.setClearButtonEnabled(True)
+        self.people_search.textChanged.connect(self._apply_people_search)
+        layout.addWidget(self.people_search)
         self.people_list = QListWidget()
         self.people_list.setSelectionMode(QListWidget.ExtendedSelection)
         self.people_list.itemSelectionChanged.connect(self._on_people_selection)
@@ -101,6 +106,21 @@ class Sidebar(QWidget):
             self.people_list.addItem(item)
             if person["id"] in selected:
                 item.setSelected(True)
+        self._apply_people_search()
+
+    def _apply_people_search(self, *_args) -> None:
+        """Hide people whose name does not contain the search text (any
+        case). Hidden people stay selected, so the gallery filter holds."""
+        needle = self.people_search.text().strip().casefold()
+        for i in range(self.people_list.count()):
+            item = self.people_list.item(i)
+            name = item.text().rsplit("  (", 1)[0]
+            item.setHidden(bool(needle) and needle not in name.casefold())
+
+    def visible_people(self) -> list[int]:
+        return [self.people_list.item(i).data(Qt.UserRole)
+                for i in range(self.people_list.count())
+                if not self.people_list.item(i).isHidden()]
 
     def _reload_tags(self) -> None:
         selected = {self.tags_list.item(i).data(Qt.UserRole)

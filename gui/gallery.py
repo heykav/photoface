@@ -41,6 +41,9 @@ class Gallery(QScrollArea):
             f"color: {TEXT_MUTED}; font-size: 14px; padding: 60px;"
         )
 
+    def set_empty_message(self, text: str) -> None:
+        self._empty_label.setText(text)
+
     def set_view_options(self, aspect: str, show_face_boxes: bool) -> None:
         self._aspect = aspect
         self._show_face_boxes = show_face_boxes
