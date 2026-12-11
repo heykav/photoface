@@ -6,6 +6,15 @@
   </picture>
 </p>
 
+<p align="center">
+  <a href="#install"><img src="https://img.shields.io/badge/Run%20locally-Install-161715?style=for-the-badge&labelColor=0d0e0c" alt="Run photoface locally"></a>
+  &nbsp;&nbsp;
+  <a href="https://github.com/heykav/photoface/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-view-161715?style=for-the-badge&labelColor=0d0e0c" alt="View the license"></a>
+  &nbsp;&nbsp;
+  <a href="https://github.com/heykav"><img src="https://img.shields.io/badge/More%20by-heykav-161715?style=for-the-badge&labelColor=0d0e0c" alt="More projects by heykav"></a>
+</p>
+
+
 # photoface
 
 [![tests](https://github.com/heykav/photoface/actions/workflows/tests.yml/badge.svg)](https://github.com/heykav/photoface/actions/workflows/tests.yml)
@@ -362,3 +371,16 @@ photos of other people depends on the law where you live.
 ---
 
 Made with ❤️ in India by [Krishna Anubhav](https://github.com/heykav).
+
+## More from heykav
+
+Other things I have built, in the same spirit: each README says what the code does not do.
+
+<p align="center">
+<a href="https://tend.krishnaanubhav.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/tend.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/tend-light.svg"><img src="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/tend.svg" width="49%" alt="Tend"></picture></a>
+<a href="https://github.com/heykav/openresume-live"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/openresume-live.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/openresume-live-light.svg"><img src="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/openresume-live.svg" width="49%" alt="openresume-live"></picture></a>
+<a href="https://github.com/heykav/fpga-sim-core"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/fpga-sim-core.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/fpga-sim-core-light.svg"><img src="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/fpga-sim-core.svg" width="49%" alt="fpga-sim-core"></picture></a>
+<a href="https://github.com/heykav/authpilot"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/authpilot.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/authpilot-light.svg"><img src="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/authpilot.svg" width="49%" alt="authpilot"></picture></a>
+</p>
+
+<p align="center"><a href="https://github.com/heykav">github.com/heykav</a> · <a href="https://krishnaanubhav.com">krishnaanubhav.com</a> · <a href="https://krishnaanubhav.com/newsletter/">Newsletter</a></p>
