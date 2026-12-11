@@ -90,3 +90,31 @@ def test_lightbox_constructs(window):
              for p in window._current_photos()]
     dlg = LightboxDialog(window.db, items, 0, window)
     dlg.close()
+
+
+def test_export_albums_from_the_window(window, tmp_path, monkeypatch):
+    from gui import main_window
+    out = tmp_path / "albums"
+    out.mkdir()
+    monkeypatch.setattr(main_window.QFileDialog, "getExistingDirectory",
+                        staticmethod(lambda *a, **k: str(out)))
+    biggest = max(window.db.all_persons(), key=lambda p: p["face_count"])
+    window._export_albums([biggest["id"]])
+    assert window._export_worker.wait(10000)
+    QApplication.processEvents()
+    assert len(list((out / biggest["name"]).iterdir())) == 3
+    assert window.export_btn.isEnabled()
+    assert "1 album(s)" in window.status.text()
+
+
+def test_export_refuses_destination_inside_photo_folder(window, tmp_path, monkeypatch):
+    from gui import main_window
+    photos = tmp_path / "photos"
+    window.folder_edit.setText(str(photos))
+    monkeypatch.setattr(main_window.QFileDialog, "getExistingDirectory",
+                        staticmethod(lambda *a, **k: str(photos)))
+    warned = []
+    monkeypatch.setattr(main_window.QMessageBox, "warning",
+                        staticmethod(lambda *a, **k: warned.append(a)))
+    window._export_albums(None)
+    assert warned and window._export_worker is None

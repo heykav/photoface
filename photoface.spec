@@ -19,18 +19,26 @@ release workflow is what actually exercises them, on real Windows/Linux
 runners, before anything is attached to a release.
 """
 
+import os
 import sys
+
+# Set by CI from the git tag (v1.2.3 -> 1.2.3); "0.0.0" for local builds.
+VERSION = os.environ.get("PHOTOFACE_VERSION", "0.0.0")
 
 a = Analysis(
     ["main.py"],
     pathex=[],
     binaries=[],
-    datas=[("models", "models")],
+    # models + the license texts a redistributed build must carry
+    # (photoface MIT, SFace Apache-2.0, Qt LGPL notice) - see README "License"
+    datas=[("models", "models"), ("LICENSE", "."),
+           ("packaging/THIRD-PARTY-NOTICES.txt", ".")],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    # never needed at runtime; keeps the bundle smaller
+    excludes=["tkinter", "pytest", "hypothesis"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
@@ -75,6 +83,23 @@ if sys.platform == "darwin":
         name="photoface.app",
         icon=None,
         bundle_identifier="com.photoface.app",
+        version=VERSION,
+        info_plist={
+            "CFBundleShortVersionString": VERSION,
+            "CFBundleVersion": VERSION,
+            "NSHighResolutionCapable": True,
+            "LSMinimumSystemVersion": "11.0",
+            # Photos the user picks may live in Pictures/Desktop/Documents
+            # or on external drives; macOS shows these strings when asking.
+            "NSPhotoLibraryUsageDescription":
+                "photoface reads photos you choose, on this Mac only.",
+            "NSDesktopFolderUsageDescription":
+                "photoface reads photos you choose, on this Mac only.",
+            "NSDocumentsFolderUsageDescription":
+                "photoface reads photos you choose, on this Mac only.",
+            "NSRemovableVolumesUsageDescription":
+                "photoface reads photos you choose, on this Mac only.",
+        },
     )
 # Windows/Linux: the COLLECT step above already produced dist/photoface/ as
 # a plain onedir folder (photoface.exe + its libraries on Windows, photoface

@@ -3,6 +3,7 @@
 running as a packaged app."""
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -19,10 +20,20 @@ def app_root() -> Path:
     return Path(__file__).resolve().parent
 
 
+DATA_DIR_ENV = "PHOTOFACE_DATA_DIR"
+
+
 def user_data_dir() -> Path:
     """Where the database and log live. Next to the source when running from
     source (matches the reference project); under ~/.photoface for a frozen
-    build so a packaged app never writes into its own bundle."""
+    build so a packaged app never writes into its own bundle.
+    PHOTOFACE_DATA_DIR overrides both (a separate library, or a portable
+    install on an external drive)."""
+    override = os.environ.get(DATA_DIR_ENV)
+    if override:
+        d = Path(override).expanduser()
+        d.mkdir(parents=True, exist_ok=True)
+        return d
     if is_frozen():
         d = Path.home() / ".photoface"
         d.mkdir(parents=True, exist_ok=True)

@@ -12,3 +12,4 @@ thumbcache/
 build/
 dist/
 *.db.bak-*
+.demo-library/

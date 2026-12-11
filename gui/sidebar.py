@@ -32,6 +32,7 @@ class Sidebar(QWidget):
     person_deleted = Signal(int)
     tag_deleted = Signal(int)
     recluster_requested = Signal()
+    export_requested = Signal(list)          # list[int] person ids
 
     def __init__(self, db: Database, parent=None):
         super().__init__(parent)
@@ -141,9 +142,17 @@ class Sidebar(QWidget):
         for other in others:
             act = merge_menu.addAction(other["name"])
             merge_actions[act] = other["id"]
+        selected = [i.data(Qt.UserRole) for i in self.people_list.selectedItems()]
+        export_ids = selected if person_id in selected else [person_id]
+        export_action = menu.addAction(
+            "Export album…" if len(export_ids) == 1 else f"Export {len(export_ids)} albums…")
+        menu.addSeparator()
         delete_action = menu.addAction("Delete person")
 
         chosen = menu.exec(self.people_list.mapToGlobal(pos))
+        if chosen == export_action:
+            self.export_requested.emit(export_ids)
+            return
         if chosen == rename_action:
             self._on_person_double_click(item)
         elif chosen == delete_action:

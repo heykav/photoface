@@ -113,6 +113,10 @@ class Database:
         self.conn = sqlite3.connect(str(path), check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
+        # In WAL mode NORMAL is still crash-safe (no corruption, every commit
+        # atomic) and avoids an fsync per commit, which dominated the
+        # per-photo transactions of a first scan.
+        self.conn.execute("PRAGMA synchronous=NORMAL")
         self.conn.execute("PRAGMA foreign_keys=ON")
         try:
             if self.schema_version() <= SCHEMA_VERSION:
@@ -182,6 +186,13 @@ class Database:
     # ------------------------------------------------------------------ #
     # Photos
     # ------------------------------------------------------------------ #
+    def photo_index(self) -> dict[str, sqlite3.Row]:
+        """path -> (id, mtime, size, analyzed_at) for every photo, in one
+        query, so a scan can decide what changed without a lookup per file."""
+        rows = self.conn.execute(
+            "SELECT id, path, mtime, size, analyzed_at FROM photos").fetchall()
+        return {r["path"]: r for r in rows}
+
     def get_photo_by_path(self, path: str) -> Optional[sqlite3.Row]:
         return self.conn.execute(
             "SELECT * FROM photos WHERE path = ?", (path,)

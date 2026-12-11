@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 
 from analyzer import Analyzer, FaceEngine
 from database import Database
-from gui.analyze_worker import AnalyzeWorker
+from gui.analyze_worker import AnalyzeWorker, ExportWorker
 from gui.gallery import Gallery
 from gui.lightbox import LightboxDialog
 from gui.settings_dialog import SettingsDialog, get_settings
@@ -31,6 +31,14 @@ def _tag_color(name: str) -> str:
     return "#{:02x}{:02x}{:02x}".format(int(r * 255), int(g * 255), int(b * 255))
 
 
+def _is_inside(path: Path, folder: Path) -> bool:
+    try:
+        path.resolve().relative_to(folder.resolve())
+        return True
+    except (ValueError, OSError):
+        return False
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -40,6 +48,7 @@ class MainWindow(QMainWindow):
         self.db = Database(db_path())
         self._engine: Optional[FaceEngine] = None
         self._worker: Optional[AnalyzeWorker] = None
+        self._export_worker: Optional[ExportWorker] = None
 
         self._person_ids_filter: list[int] = []
         self._tag_ids_filter: list[int] = []
@@ -84,6 +93,10 @@ class MainWindow(QMainWindow):
         self.progress = QProgressBar()
         self.progress.setVisible(False)
         self.progress.setFixedWidth(180)
+        self.export_btn = QPushButton("Export albums…")
+        self.export_btn.setToolTip("Copy each person's photos into a folder of their own. "
+                                   "Exports the selected people, or everyone if none is selected.")
+        self.export_btn.clicked.connect(lambda: self._export_albums(self._person_ids_filter or None))
         settings_btn = QPushButton("Settings")
         settings_btn.setObjectName("ghost")
         settings_btn.clicked.connect(self._open_settings)
@@ -96,6 +109,7 @@ class MainWindow(QMainWindow):
         top_layout.addSpacing(4)
         top_layout.addWidget(self.progress)
         top_layout.addStretch()
+        top_layout.addWidget(self.export_btn)
         top_layout.addWidget(settings_btn)
         outer.addWidget(top)
 
@@ -120,6 +134,7 @@ class MainWindow(QMainWindow):
         self.sidebar.person_deleted.connect(self._on_person_deleted)
         self.sidebar.tag_deleted.connect(self._on_tag_deleted)
         self.sidebar.recluster_requested.connect(self._recluster_now)
+        self.sidebar.export_requested.connect(self._export_albums)
         body_layout.addWidget(self.sidebar)
 
         outer.addWidget(body, stretch=1)
@@ -228,6 +243,59 @@ class MainWindow(QMainWindow):
         # debounce: a burst of filesystem events (e.g. copying many files)
         # collapses into a single re-analysis, 2s after things go quiet.
         self._watch_debounce.start()
+
+    def _export_albums(self, person_ids: Optional[list[int]] = None) -> None:
+        """Ask for a destination folder, then copy one album per person into
+        it on a background thread. person_ids None = everyone."""
+        if self._export_worker is not None and self._export_worker.isRunning():
+            return
+        persons = self.db.all_persons()
+        if person_ids is not None:
+            persons = [p for p in persons if p["id"] in set(person_ids)]
+        if not persons:
+            QMessageBox.information(self, "photoface", "There are no people to export yet. "
+                                    "Analyze a folder first.")
+            return
+        start = get_settings().value("last_export_folder", "") or str(Path.home())
+        dest = QFileDialog.getExistingDirectory(self, "Export albums to…", start)
+        if not dest:
+            return
+        source = self.folder_edit.text().strip()
+        if source and _is_inside(Path(dest), Path(source)):
+            QMessageBox.warning(
+                self, "photoface",
+                "Please pick a folder outside the photo folder you analyze - otherwise "
+                "the copies would be picked up as new photos on the next scan.")
+            return
+        get_settings().setValue("last_export_folder", dest)
+        who = persons[0]["name"] if len(persons) == 1 else f"{len(persons)} people"
+        self._export_dest = Path(dest)
+        self._export_worker = ExportWorker(self.db, Path(dest), [p["id"] for p in persons])
+        self._export_worker.progress.connect(
+            lambda d, t, p: (self.progress.setMaximum(max(t, 1)), self.progress.setValue(d),
+                             self.status.setText(f"Exporting {who}: {d}/{t}")))
+        self._export_worker.finished_ok.connect(self._on_export_finished)
+        self._export_worker.failed.connect(
+            lambda m: (self._export_done_ui(),
+                       QMessageBox.critical(self, "photoface", f"Export failed:\n{m}")))
+        self.export_btn.setEnabled(False)
+        self.progress.setVisible(True)
+        self.progress.setValue(0)
+        self._export_worker.start()
+
+    def _export_done_ui(self) -> None:
+        self.export_btn.setEnabled(True)
+        self.progress.setVisible(False)
+
+    def _on_export_finished(self, result) -> None:
+        self._export_done_ui()
+        msg = (f"Exported {result.albums} album(s) to {self._export_dest}: "
+               f"{result.copied} photo(s) copied")
+        if result.skipped:
+            msg += f", {result.skipped} already there"
+        if result.missing:
+            msg += f", {len(result.missing)} original(s) not found"
+        self.status.setText(msg + ".")
 
     def _recluster_now(self) -> None:
         # clustering works on stored embeddings; it does not need the models
@@ -356,5 +424,9 @@ class MainWindow(QMainWindow):
         self._reload_all()  # face edits made in the lightbox may have changed persons
 
     def closeEvent(self, event) -> None:  # noqa: N802
+        for worker in (self._worker, self._export_worker):
+            if worker is not None and worker.isRunning():
+                worker.cancel()
+                worker.wait()
         self.db.close()
         super().closeEvent(event)
