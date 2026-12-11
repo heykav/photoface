@@ -44,6 +44,24 @@ def no_tofu_env(monkeypatch):
     monkeypatch.delenv(model_files.TOFU_ENV, raising=False)
 
 
+REAL_MODELS = {k: dict(v) for k, v in model_files.MODELS.items()}
+
+
+@pytest.fixture(autouse=True)
+def unpinned(monkeypatch):
+    # these tests exercise the policy with fake payloads, so start every
+    # model unpinned; `pinned` below opts one back in with the fake hash
+    for k, v in REAL_MODELS.items():
+        monkeypatch.setitem(model_files.MODELS, k, {**v, "sha256": None, "size": None})
+
+
+def test_real_models_are_pinned():
+    for name, spec in REAL_MODELS.items():
+        assert spec["sha256"] and len(spec["sha256"]) == 64, name
+        int(spec["sha256"], 16)
+        assert isinstance(spec["size"], int) and spec["size"] > 0, name
+
+
 @pytest.fixture
 def tofu(monkeypatch):
     monkeypatch.setenv(model_files.TOFU_ENV, "1")

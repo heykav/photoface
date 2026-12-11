@@ -13,23 +13,32 @@ from __future__ import annotations
 import os
 import re
 import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, List, Optional
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 from clustering import (FaceRecord, DEFAULT_THRESHOLD, greedy_assign, recluster,
                         stabilize_assignment)
 from database import Database
-from exif_utils import extract_exif  # noqa: F401  (re-exported)
+from exif_utils import exif_from_image, extract_exif  # noqa: F401  (extract_exif re-exported)
 from model_files import require_installed
 from paths import models_dir
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif"}
 _DETECT_MAX_DIM = 1600
+# Long side the photo is decoded at for detection *and* embedding. SFace
+# aligns faces to a 112x112 crop, and YuNet runs at <=1600px anyway, so
+# decoding a 24 MP photo at full size only costs time. JPEGs are decoded
+# directly at 1/2, 1/4 or 1/8 scale (libjpeg "draft" mode), never below
+# this, so a face found at detection scale always has at least as many
+# pixels for alignment as before.
+_DECODE_MAX_DIM = 2048
 
 # a fixed, readable palette; persons cycle through it and keep whichever
 # color they're assigned for as long as they exist
@@ -63,9 +72,15 @@ def compute_phash(path: Path) -> Optional[str]:
     distance apart; unrelated photos land far apart. Cheap enough to compute
     for every photo during analysis."""
     try:
-        img = Image.open(path).convert("L").resize((9, 8), Image.LANCZOS)
+        with Image.open(path) as img:
+            return phash_from_image(img)
     except Exception:  # noqa: BLE001
         return None
+
+
+def phash_from_image(img: Image.Image) -> str:
+    """dHash of an already-open image (see compute_phash)."""
+    img = img.convert("L").resize((9, 8), Image.LANCZOS)
     pixels = img.tobytes()  # mode "L": one byte per pixel
     bits = 0
     for row in range(8):
@@ -76,6 +91,53 @@ def compute_phash(path: Path) -> Optional[str]:
             if left > right:
                 bits |= 1
     return f"{bits:016x}"
+
+
+@dataclass
+class LoadedPhoto:
+    """Everything a scan needs from one file, read in a single open."""
+    image_bgr: np.ndarray       # possibly downscaled, EXIF-rotated
+    width: int                  # full-size width/height, after EXIF rotation
+    height: int
+    scale: float                # image_bgr size / full size (<= 1.0)
+    date: Optional[str]
+    lat: Optional[float]
+    lon: Optional[float]
+    phash: Optional[str]
+
+
+def load_photo(path: Path, max_dim: int = _DECODE_MAX_DIM) -> Optional[LoadedPhoto]:
+    """Open `path` once (read-only): EXIF, perceptual hash and a decoded,
+    upright image no larger than about `max_dim` on its long side. Returns
+    None for an unreadable file. Safe to call from worker threads (Pillow
+    releases the GIL while decoding)."""
+    try:
+        with Image.open(path) as img:
+            date, lat, lon = exif_from_image(img)
+            orientation = img.getexif().get(0x0112, 1)
+            fw, fh = img.size
+            if orientation in (5, 6, 7, 8):
+                fw, fh = fh, fw
+            longest = max(img.size)
+            if img.format == "JPEG" and longest > max_dim:
+                f = max_dim / longest
+                img.draft("RGB", (int(img.size[0] * f), int(img.size[1] * f)))
+            upright = ImageOps.exif_transpose(img)
+            rgb = upright.convert("RGB")
+    except Exception:  # noqa: BLE001
+        return None
+    if max(rgb.size) > max_dim:
+        f = max_dim / max(rgb.size)
+        rgb = rgb.resize((max(1, round(rgb.size[0] * f)), max(1, round(rgb.size[1] * f))),
+                         Image.BILINEAR)
+    scale = rgb.size[0] / fw if fw else 1.0
+    phash = phash_from_image(rgb)
+    bgr = np.ascontiguousarray(np.asarray(rgb)[:, :, ::-1])
+    return LoadedPhoto(bgr, fw, fh, scale, date, lat, lon, phash)
+
+
+def _default_workers() -> int:
+    return max(2, min(8, (os.cpu_count() or 4) - 1))
 
 
 @dataclass
@@ -167,10 +229,11 @@ ProgressCB = Callable[[int, int, str], None]
 
 class Analyzer:
     def __init__(self, db: Database, engine: Optional[FaceEngine] = None,
-                threshold: float = DEFAULT_THRESHOLD):
+                threshold: float = DEFAULT_THRESHOLD, workers: Optional[int] = None):
         self.db = db
         self._engine = engine
         self.threshold = threshold
+        self.workers = workers
 
     @property
     def engine(self) -> FaceEngine:
@@ -202,57 +265,86 @@ class Analyzer:
         total = len(files)
         self.db.delete_photos_not_in(str(f) for f in files)
 
-        touched_new_face_ids: List[int] = []
-
+        # Decide up front, from one query, which files need work: a re-scan
+        # of an unchanged library then never opens a photo at all.
+        known = self.db.photo_index()
+        todo: List[tuple] = []
         for i, path in enumerate(files):
-            if cancel_check and cancel_check():
-                break
-            if progress:
-                progress(i + 1, total, str(path))
             try:
                 st = path.stat()
             except OSError:
                 continue
-            existing = self.db.get_photo_by_path(str(path))
-            if existing is not None and existing["mtime"] == st.st_mtime and \
-               existing["size"] == st.st_size and existing["analyzed_at"] is not None:
+            row = known.get(str(path))
+            if row is not None and row["mtime"] == st.st_mtime and \
+               row["size"] == st.st_size and row["analyzed_at"] is not None:
                 continue  # unchanged - skip re-analysis
+            todo.append((i, path, st))
+        if progress and total and not todo:
+            progress(total, total, "")
 
-            image = cv2.imread(str(path))
-            if image is None:
-                continue
-            h, w = image.shape[:2]
-            date, lat, lon = extract_exif(path)
-            phash = compute_phash(path)
+        touched_new_face_ids: List[int] = []
+        workers = self.workers or _default_workers()
+        # Decoding, EXIF and hashing run ahead on a thread pool while this
+        # thread runs the (not thread-safe) detector and writes the database.
+        # The look-ahead is bounded so memory stays flat on huge libraries.
+        with ThreadPoolExecutor(max_workers=workers,
+                                thread_name_prefix="photoface-load") as pool:
+            pending: deque = deque()
+            it = iter(todo)
 
-            try:
-                detections = engine.detect_and_embed(image)
-            except Exception:  # noqa: BLE001 - one bad image shouldn't abort the run
-                # not recorded, so it is retried next run instead of being
-                # marked "analyzed, no faces" forever
-                continue
+            def refill() -> None:
+                while len(pending) < workers * 2:
+                    nxt = next(it, None)
+                    if nxt is None:
+                        return
+                    pending.append((nxt, pool.submit(load_photo, nxt[1])))
 
-            # One transaction per photo: a crash can never leave a photo
-            # marked analyzed (and so skipped next time) without its faces.
-            with self.db.transaction():
-                old_faces = self.db.faces_for_photo(existing["id"]) if existing else []
-                photo_id = self.db.upsert_photo(
-                    str(path), st.st_mtime, st.st_size, w, h, date, lat, lon,
-                    time.time(), phash=phash,
-                )
-                if existing is not None:
-                    self.db.delete_photo_faces(photo_id)
-                inherited = _match_pinned(old_faces, detections)
-                for k, det in enumerate(detections):
-                    prev = inherited.get(k)
-                    face_id = self.db.add_face(
-                        photo_id, det.x, det.y, det.w, det.h, det.embedding,
-                        det.confidence,
-                        person_id=prev["person_id"] if prev else None,
-                        pinned=bool(prev),
+            refill()
+            while pending:
+                if cancel_check and cancel_check():
+                    for _item, fut in pending:
+                        fut.cancel()
+                    break
+                (i, path, st), fut = pending.popleft()
+                refill()
+                if progress:
+                    progress(i + 1, total, str(path))
+                photo = fut.result()
+                if photo is None:
+                    continue
+                try:
+                    detections = engine.detect_and_embed(photo.image_bgr)
+                except Exception:  # noqa: BLE001 - one bad image shouldn't abort the run
+                    # not recorded, so it is retried next run instead of being
+                    # marked "analyzed, no faces" forever
+                    continue
+                if photo.scale != 1.0:
+                    inv = 1.0 / photo.scale
+                    for d in detections:  # store boxes in full-size coordinates
+                        d.x, d.y, d.w, d.h = d.x * inv, d.y * inv, d.w * inv, d.h * inv
+
+                existing = known.get(str(path))
+                # One transaction per photo: a crash can never leave a photo
+                # marked analyzed (and so skipped next time) without its faces.
+                with self.db.transaction():
+                    old_faces = self.db.faces_for_photo(existing["id"]) if existing else []
+                    photo_id = self.db.upsert_photo(
+                        str(path), st.st_mtime, st.st_size, photo.width, photo.height,
+                        photo.date, photo.lat, photo.lon, time.time(), phash=photo.phash,
                     )
-                    if prev is None:
-                        touched_new_face_ids.append(face_id)
+                    if existing is not None:
+                        self.db.delete_photo_faces(photo_id)
+                    inherited = _match_pinned(old_faces, detections)
+                    for k, det in enumerate(detections):
+                        prev = inherited.get(k)
+                        face_id = self.db.add_face(
+                            photo_id, det.x, det.y, det.w, det.h, det.embedding,
+                            det.confidence,
+                            person_id=prev["person_id"] if prev else None,
+                            pinned=bool(prev),
+                        )
+                        if prev is None:
+                            touched_new_face_ids.append(face_id)
 
         if touched_new_face_ids:
             self._greedy_pass(touched_new_face_ids)

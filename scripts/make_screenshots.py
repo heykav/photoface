@@ -34,7 +34,6 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 from PIL import Image, ImageDraw, ImageEnhance, ImageFont  # noqa: E402
 
@@ -145,7 +144,8 @@ class DemoEngine:
         self.noise = np.random.RandomState(11)
 
     def register(self, path: Path, faces):
-        key = hashlib.md5(cv2.imread(str(path)).tobytes()).hexdigest()
+        # key on exactly the pixels the analyzer will hand to the engine
+        key = hashlib.md5(analyzer_mod.load_photo(path).image_bgr.tobytes()).hexdigest()
         self.registry[key] = faces
 
     def detect_and_embed(self, image_bgr):
@@ -208,23 +208,29 @@ def build_library(folder: Path, engine: DemoEngine):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", type=Path, default=ROOT / "docs" / "img")
+    ap.add_argument("--library", type=Path, default=None,
+                    help="only build the demo library (photos/, photoface.db, thumbcache/) "
+                         "in this folder and exit; open it in the real app with "
+                         "PHOTOFACE_DATA_DIR=<folder> python main.py")
     args = ap.parse_args()
-    args.out.mkdir(parents=True, exist_ok=True)
+    if args.library is None:
+        args.out.mkdir(parents=True, exist_ok=True)
 
     from PySide6.QtCore import QSettings
     from PySide6.QtWidgets import QApplication
 
-    tmp = Path(tempfile.mkdtemp(prefix="photoface-demo-"))
+    tmp = args.library or Path(tempfile.mkdtemp(prefix="photoface-demo-"))
+    tmp.mkdir(parents=True, exist_ok=True)
     QSettings.setPath(QSettings.NativeFormat, QSettings.UserScope, str(tmp / "cfg"))
     app = QApplication.instance() or QApplication([])
     from gui import main_window, thumbnails
     from gui.lightbox import LightboxDialog
     from gui.theme import STYLESHEET
     app.setStyleSheet(STYLESHEET)
-    cache = tmp / "cache"
-    cache.mkdir()
+    cache = tmp / ("thumbcache" if args.library else "cache")
+    cache.mkdir(exist_ok=True)
     thumbnails.thumb_cache_dir = lambda: cache          # noqa: E731
-    dbfile = tmp / "demo.db"
+    dbfile = tmp / ("photoface.db" if args.library else "demo.db")
     main_window.db_path = lambda: dbfile                # noqa: E731
 
     # deterministic scan order (os.walk order is filesystem-dependent)
@@ -261,6 +267,9 @@ def main() -> int:
     dup_sizes = sorted(len(g) for g in db.duplicate_groups())
     assert dup_sizes == [2, 2, 3], f"unexpected duplicate groups {dup_sizes}"
     db.close()
+    if args.library:
+        print(f"demo library ready in {tmp}; photos in {photos}")
+        return 0
 
     win = main_window.MainWindow()
     win.resize(1300, 830)

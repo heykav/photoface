@@ -95,28 +95,36 @@ def extract_exif(path: Path) -> Tuple[Optional[str], Optional[float], Optional[f
     raises and never writes to the file."""
     try:
         with Image.open(path) as img:
-            exif = img.getexif()
-            if not exif:
-                return None, None, None
-            # DateTimeOriginal lives in the Exif sub-IFD, not in IFD0 (which
-            # only has the file-modification DateTime).
-            candidates = []
-            try:
-                sub = exif.get_ifd(_EXIF_IFD)
-                candidates.append(sub.get(0x9003))   # DateTimeOriginal
-                candidates.append(sub.get(0x9004))   # DateTimeDigitized
-            except Exception:  # noqa: BLE001
-                pass
-            candidates.append(exif.get(0x0132))      # DateTime (IFD0)
-            date = next((d for d in map(parse_exif_date, candidates) if d), None)
+            return exif_from_image(img)
+    except Exception:  # noqa: BLE001
+        return None, None, None
 
-            lat = lon = None
-            try:
-                gps_ifd = exif.get_ifd(_GPS_IFD)
-                gps = {ExifTags.GPSTAGS.get(k, k): v for k, v in gps_ifd.items()}
-                lat, lon = parse_gps(gps)
-            except Exception:  # noqa: BLE001
-                pass
-            return date, lat, lon
+
+def exif_from_image(img: Image.Image) -> Tuple[Optional[str], Optional[float], Optional[float]]:
+    """Same as extract_exif, for an image that is already open."""
+    try:
+        exif = img.getexif()
+        if not exif:
+            return None, None, None
+        # DateTimeOriginal lives in the Exif sub-IFD, not in IFD0 (which
+        # only has the file-modification DateTime).
+        candidates = []
+        try:
+            sub = exif.get_ifd(_EXIF_IFD)
+            candidates.append(sub.get(0x9003))   # DateTimeOriginal
+            candidates.append(sub.get(0x9004))   # DateTimeDigitized
+        except Exception:  # noqa: BLE001
+            pass
+        candidates.append(exif.get(0x0132))      # DateTime (IFD0)
+        date = next((d for d in map(parse_exif_date, candidates) if d), None)
+
+        lat = lon = None
+        try:
+            gps_ifd = exif.get_ifd(_GPS_IFD)
+            gps = {ExifTags.GPSTAGS.get(k, k): v for k, v in gps_ifd.items()}
+            lat, lon = parse_gps(gps)
+        except Exception:  # noqa: BLE001
+            pass
+        return date, lat, lon
     except Exception:  # noqa: BLE001
         return None, None, None

@@ -16,6 +16,27 @@ it detects faces (OpenCV YuNet), embeds them (SFace), clusters them into
 people, and lets you browse by person, tag, place, or possible duplicate -
 correcting the grouping by hand where it gets it wrong.
 
+## Install
+
+Download the installer for your computer from the latest
+[release](https://github.com/heykav/photoface/releases) (or, for test builds,
+from the **Artifacts** of a run of the
+[build workflow](https://github.com/heykav/photoface/actions/workflows/build.yml)):
+
+| System | File | How to install |
+|---|---|---|
+| macOS 11+ (Apple Silicon) | `photoface-macOS.dmg` | Open it and drag **photoface** to **Applications**. |
+| Windows 10/11 (64-bit) | `photoface-Windows-setup.exe` | Run it. Installs for your user only, no admin rights needed. |
+| Linux (x86-64) | `photoface-Linux.tar.gz` | Unpack and run `photoface/photoface`. |
+
+The face models are inside the installer, so the app never downloads
+anything. **The builds are not signed yet**, so the first launch warns you:
+on macOS right-click the app and choose **Open** (or **System Settings >
+Privacy & Security > Open Anyway**); on Windows choose **More info > Run
+anyway**. Check a download against the release's `SHA256SUMS.txt` if you
+want to be sure it is the file CI built. How the owner can add signing and
+notarization: [docs/SIGNING.md](docs/SIGNING.md).
+
 ## What this is / is not
 
 **It is** a private, offline browser and sorter for a personal photo folder,
@@ -57,6 +78,15 @@ for). It does not modify, move, rename or delete your original photos.
 - Your original photos are only ever opened read-only.
 
 ## Screenshots
+
+![The real photoface window on macOS: the photo grid with coloured face boxes, the People sidebar listing six people, and the new "Export albums..." button in the top bar. Synthetic demo photos.](docs/img/real-app-window.png)
+
+*The real app, running on macOS (a capture of the actual window, not a
+render). The photos are the synthetic demo library described below - no real
+person is shown - and its people were grouped by the stand-in engine, since
+faceless avatar tokens give the real face models nothing to find. To open the
+same library yourself:*
+`python scripts/make_screenshots.py --library demo && PHOTOFACE_DATA_DIR=demo python main.py`
 
 **All images below are synthetic demo data.** No real person's photo is
 shown: the "photos" are procedurally drawn, faceless avatar tokens, and the
@@ -123,6 +153,19 @@ The banner and pipeline diagram are animated SVGs (tokens regroup, arrows flow).
 - **Folder watching**: optionally watches the analyzed folder (and every
   subfolder) and automatically re-analyzes, debounced 2s after changes go
   quiet so a big copy operation triggers one re-scan, not dozens.
+- **Export albums**: copy each person's photos into a folder of their own
+  (`Export albums…` in the top bar exports the selected people, or everyone;
+  right-click a person for just them). Originals are only read, copies keep
+  their dates, re-running an export skips what is already there, and an
+  existing file is never overwritten (a clash gets a " (2)" suffix). A
+  destination inside the analyzed folder is refused, so copies are not
+  re-scanned as new photos.
+- **Fast first scan**: each photo is opened once and, for JPEGs, decoded
+  straight at reduced size (libjpeg draft mode, never below 2048 px on the
+  long side) for detection, EXIF and hashing together; decoding runs on a
+  thread pool ahead of the detector. On an M-series Mac, 120 synthetic
+  12-megapixel JPEGs took 4.7 s instead of 16.5 s (about 3.5x faster) with
+  the real models. Re-scanning an unchanged library reads no photo at all.
 - Thumbnails are cached on disk (keyed by path + mtime), so a large library
   re-opens fast instead of re-decoding every photo.
 - Settings dialog: preview aspect (3:4 or 4:3), face-box visibility on
@@ -164,11 +207,11 @@ The policy is **fail closed**: a model is only accepted when its expected
 SHA-256 is known, either pinned in `model_files.MODELS` or recorded earlier
 by an explicit trust-on-first-use step.
 
-**SHA-256 values are not pinned yet.** The authoritative checksums are the
-Git LFS object ids in opencv/opencv_zoo, which could not be read when this
-was written, and they will not be invented. Until they are pinned, a plain
-`python scripts/download_models.py` refuses to install the models. To
-accept them anyway:
+**Both models are pinned** in `model_files.MODELS` to the SHA-256 and size
+in the Git LFS pointers of opencv/opencv_zoo (`main`), so a plain
+`python scripts/download_models.py` verifies them with no extra step. For a
+model that is not pinned (for example, if you swap in another version), you
+can accept it explicitly:
 
 ```bash
 python scripts/download_models.py --trust-on-first-use
@@ -181,8 +224,7 @@ hand), prints each SHA-256 and size, and records the hash in
 Compare the printed hashes with the LFS pointers of the two files in
 https://github.com/opencv/opencv_zoo and paste them into `model_files.py`
 to pin them. `--strict` refuses unpinned models even with trust-on-first-use.
-The release workflow does not use trust-on-first-use, so tagged builds fail
-until the hashes are pinned.
+The build workflow never uses trust-on-first-use.
 
 ## Tests
 
@@ -191,7 +233,7 @@ pip install -r requirements-dev.txt
 QT_QPA_PLATFORM=offscreen pytest
 ```
 
-167 tests, none needing the ONNX models or a display (a stub engine and
+192 tests, none needing the ONNX models or a display (a stub engine and
 synthetic embeddings stand in): clustering properties and quality on
 synthetic data (determinism, pinned faces never move, idempotence, empty and
 single-member inputs, purity/completeness), database migrations and crash
@@ -226,7 +268,10 @@ collapse into one (purity 0.33) - no threshold fixes data that ambiguous.
 | `clustering.py`              | Greedy incremental assignment + average-linkage re-clustering + stable person mapping |
 | `database.py`                | SQLite schema, versioned migrations, transactions, query helpers |
 | `exif_utils.py`              | Defensive EXIF date / GPS parsing                 |
-| `model_files.py`             | Model locations, verified download                |
+| `model_files.py`             | Model locations, pinned hashes, verified download |
+| `exporter.py`                | Per-person album export (copies only)             |
+| `packaging/`                 | DMG script, Windows installer script, third-party notices |
+| `docs/SIGNING.md`            | How to sign and notarize the installers           |
 | `paths.py`                   | Path resolution (source vs. a future frozen bundle) |
 | `scripts/download_models.py` | Downloads YuNet and SFace ONNX models from the OpenCV Zoo |
 | `scripts/make_screenshots.py` | Regenerates `docs/img/*.png` from a synthetic demo library (no models, no real photos) |
@@ -244,24 +289,31 @@ collapse into one (purity 0.33) - no threshold fixes data that ambiguous.
   threshold, folder watching, log verbosity) are stored with Qt `QSettings`
   under the `photoface` organization/app name.
 
-## Packaged executables
+## Packaged installers
 
-`.github/workflows/build.yml` builds macOS/Linux/Windows executables (via
-PyInstaller, `photoface.spec`) and attaches them as a draft GitHub release
-whenever a `v*` tag is pushed. Build locally with:
+`.github/workflows/build.yml` builds the installers with PyInstaller
+(`photoface.spec`), then a `.dmg` on macOS (`packaging/make_dmg.sh`), an
+Inno Setup installer on Windows (`packaging/windows/photoface.iss`) and a
+`.tar.gz` on Linux. Every build is launched with `photoface --self-test`
+(bundled models verified, loaded and run on a test image) before upload;
+on Windows CI also installs silently, self-tests the installed copy and
+uninstalls it. It runs when you start it by hand (**Actions > build > Run
+workflow**), on pull requests that touch packaging, and on `v*` tags, where
+it also creates a **draft** release (never published automatically). Build
+the Mac app locally with:
 
 ```bash
 pip install pyinstaller
 python scripts/download_models.py
 pyinstaller photoface.spec
+dist/photoface.app/Contents/MacOS/photoface --self-test
+packaging/make_dmg.sh dist photoface-macOS.dmg
 ```
 
-The macOS `.app` path was built and launch-tested locally (starts, detects
-it's frozen, writes its database under `~/.photoface/` as designed, finds its
-bundled model files under `Contents/Resources/models/`). The plain onedir
-output used for Windows/Linux follows standard PyInstaller practice for
-those platforms but is only actually exercised by CI, on real Windows/Linux
-runners, before anything is attached to a release.
+A packaged build keeps its database, thumbnails and log in `~/.photoface/`
+(`%USERPROFILE%\.photoface` on Windows); set `PHOTOFACE_DATA_DIR` to use
+another folder. Uninstalling leaves that folder alone. The installers carry
+`LICENSE` and `THIRD-PARTY-NOTICES.txt` (model and Qt licenses).
 
 ## Not yet built (ideas for a v2)
 
