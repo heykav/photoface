@@ -131,7 +131,7 @@ jobs:
           cp LICENSE packaging/THIRD-PARTY-NOTICES.txt dist/photoface/
           tar -C dist -czf photoface-Linux.tar.gz photoface
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: photoface-${{ matrix.name }}
           path: |
