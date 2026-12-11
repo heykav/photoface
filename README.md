@@ -7,9 +7,9 @@
 </picture>
 
 <p>
-<a href="https://github.com/heykav/photoface"><img src="https://img.shields.io/badge/built%20with-Python-B6FF2E?style=for-the-badge&labelColor=090A09&logo=python" alt="built with: Python" /></a>
-<a href="https://github.com/heykav/photoface/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-see%20LICENSE-00FF66?style=for-the-badge&labelColor=090A09" alt="license: see LICENSE" /></a>
-<a href="https://github.com/heykav"><img src="https://img.shields.io/badge/more-heykav-F4F5F2?style=for-the-badge&labelColor=090A09" alt="more: heykav" /></a>
+<a href="https://github.com/heykav/photoface"><img src="https://img.shields.io/badge/built%20with-Python-ff2bd6?style=for-the-badge&labelColor=05060d&logo=python" alt="built with: Python" /></a>
+<a href="https://github.com/heykav/photoface/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-see%20LICENSE-7cff6b?style=for-the-badge&labelColor=05060d" alt="license: see LICENSE" /></a>
+<a href="https://github.com/heykav"><img src="https://img.shields.io/badge/more-heykav-e8f1ff?style=for-the-badge&labelColor=05060d" alt="more: heykav" /></a>
 </p>
 
 <sub><a href="#what-this-is--is-not">What this is / is not</a> · <a href="#privacy">Privacy</a> · <a href="#screenshots">Screenshots</a> · <a href="#how-it-works">How it works</a> · <a href="#features">Features</a> · <a href="#run-from-source">Run from source</a> · <a href="#tests">Tests</a></sub>
